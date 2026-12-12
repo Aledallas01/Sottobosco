@@ -57,9 +57,12 @@ jobs:
           zip -qry Sottobosco.ipa Payload
           ls -lh Sottobosco.ipa
 
+      # Facoltativo: se lo spazio artefatti dell'account è pieno, la release qui sotto basta.
       - name: Carica l'artefatto
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
+          retention-days: 3
           name: Sottobosco-ipa
           path: Sottobosco.ipa
           if-no-files-found: error

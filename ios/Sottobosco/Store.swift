@@ -221,40 +221,77 @@ final class Store: ObservableObject {
         try? data.write(to: anchorURL, options: .atomic)
     }
 
-    /// Se la specie non ha ancora la sua tavola, la disegna ora con Gemini.
+    /// Se la specie non ha ancora la sua tavola, la disegna ora
+    /// (con Apple Intelligence sull'iPhone o con Gemini, secondo le impostazioni).
     func ensurePlate(for sp: Species, force: Bool = false) {
         if !force && hasPlate(sp) { return }
         if plateTasks[sp.id] != nil { return }
-        guard Keychain.hasKey else {
+        let useApple = PlateEngine.usesApple
+        if !useApple && !Keychain.hasKey {
             plateStates[sp.id] = .failed(GeminiError.missingKey.localizedDescription)
             return
         }
-
         plateStates[sp.id] = .generating
-        let anchor: Data? = useStyleAnchor ? (try? Data(contentsOf: anchorURL)) : nil
-        let client = gemini
-        let url = plateURL(sp)
-        let anchorURL = self.anchorURL
-
         plateTasks[sp.id] = Task { [weak self] in
-            do {
-                let data = try await client.illustrate(species: sp, styleReference: anchor)
-                try data.write(to: url, options: .atomic)
-                // La prima tavola diventa il riferimento di stile per tutte le altre.
-                if !FileManager.default.fileExists(atPath: anchorURL.path) {
-                    try? data.write(to: anchorURL, options: .atomic)
-                }
+            await self?.generatePlate(sp, useApple: useApple)
+        }
+    }
+
+    /// Ridisegna tutte le tavole esistenti con il motore attuale, una alla volta.
+    func redrawAllPlates() {
+        let list = guideSpecies.filter { hasPlate($0) && plateTasks[$0.id] == nil }
+        let useApple = PlateEngine.usesApple
+        if !useApple && !Keychain.hasKey { return }
+        for sp in list { plateStates[sp.id] = .generating }
+        Task { [weak self] in
+            for sp in list {
                 guard let self else { return }
-                self.plateCache[sp.id] = UIImage(data: data)
-                self.plateStates[sp.id] = .idle
-                self.plateVersion += 1
-                self.plateTasks[sp.id] = nil
-            } catch {
-                guard let self else { return }
-                self.plateStates[sp.id] = .failed(error.localizedDescription)
-                self.plateTasks[sp.id] = nil
+                if self.plateTasks[sp.id] != nil { continue }
+                let task = Task { await self.generatePlate(sp, useApple: useApple) }
+                self.plateTasks[sp.id] = task
+                await task.value
             }
         }
+    }
+
+    /// Image Playground lavora meglio una richiesta alla volta: le mettiamo in fila.
+    private var appleQueue: Task<Void, Never>?
+
+    private func generatePlate(_ sp: Species, useApple: Bool) async {
+        plateStates[sp.id] = .generating
+        do {
+            var data: Data
+            if useApple {
+                let previous = appleQueue
+                let job = Task { () async throws -> Data in
+                    await previous?.value
+                    return try await ApplePlates.illustrate(species: sp)
+                }
+                appleQueue = Task { _ = try? await job.value }
+                data = try await job.value
+            } else {
+                let anchor: Data? = useStyleAnchor ? (try? Data(contentsOf: anchorURL)) : nil
+                data = try await gemini.illustrate(species: sp, styleReference: anchor)
+                // Modelli senza trasparenza: scontorniamo l'insetto.
+                if !gemini.imageModel.contains("nano-banana-3") {
+                    let raw = data
+                    if let lifted = await Task.detached(operation: { SubjectLifter.liftedPNG(from: raw) }).value {
+                        data = lifted
+                    }
+                }
+                // La prima tavola di Gemini diventa il riferimento di stile per le altre.
+                if !fm.fileExists(atPath: anchorURL.path) {
+                    try? data.write(to: anchorURL, options: .atomic)
+                }
+            }
+            try data.write(to: plateURL(sp), options: .atomic)
+            plateCache[sp.id] = UIImage(data: data)
+            plateStates[sp.id] = .idle
+            plateVersion += 1
+        } catch {
+            plateStates[sp.id] = .failed(error.localizedDescription)
+        }
+        plateTasks[sp.id] = nil
     }
 
     // MARK: - Riconoscimento

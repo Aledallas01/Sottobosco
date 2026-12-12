@@ -18,6 +18,9 @@ Le illustrazioni dello shot non sono incluse: l'app disegna le sue con Gemini.
   - Il motore si sceglie in Impostazioni › Riconoscimento (Automatico / Apple Intelligence / Gemini).
 - **Tavole illustrate**: ogni specie ha la sua tavola in stile naturalistico ottocentesco
   (vista dorsale, inchiostro e acquerello, sfondo trasparente).
+  - Le disegna **Apple Intelligence** sull'iPhone (Image Playground, stile libero `.any` su iOS 27,
+    sfondo rimosso con Vision) oppure **Gemini**: si sceglie in Impostazioni › Tavole illustrate.
+    I due motori hanno stili diversi; "Ridisegna tutte le tavole" rende la collezione uniforme.
   - Il database iniziale contiene 24 insetti comuni in Italia: la tavola viene disegnata la prima volta che apri la specie, poi resta salvata.
   - Se l'insetto fotografato non è nel database, la specie viene aggiunta e la tavola disegnata subito.
   - **Stile identico**: la prima tavola diventa il riferimento e viene inviata a Gemini insieme a ogni

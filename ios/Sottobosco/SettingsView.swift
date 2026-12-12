@@ -13,6 +13,8 @@ struct SettingsView: View {
     @State private var testing = false
     @State private var testResult: String?
     @AppStorage("recognitionEngine") private var engine: String = RecognitionEngine.automatic.rawValue
+    @AppStorage("plateEngine") private var plateEngine: String = PlateEngine.automatic.rawValue
+    @State private var confirmRedrawAll = false
 
     var body: some View {
         NavigationStack {
@@ -30,7 +32,24 @@ struct SettingsView: View {
                 } header: {
                     Text("Riconoscimento")
                 } footer: {
-                    Text("Automatico usa Apple Intelligence sull'iPhone (veloce, senza rete) e passa a Gemini se non è disponibile. Dal risultato puoi sempre chiedere una verifica a Gemini. Le tavole illustrate le disegna sempre Gemini, per mantenere lo stile identico.")
+                    Text("Automatico usa Apple Intelligence sull'iPhone (veloce, senza rete) e passa a Gemini se non è disponibile. Dal risultato puoi sempre chiedere una verifica a Gemini.")
+                }
+
+                Section {
+                    Picker("Disegna con", selection: $plateEngine) {
+                        ForEach(PlateEngine.allCases) { e in
+                            Text(e.title).tag(e.rawValue)
+                        }
+                    }
+                    Label(ApplePlates.status,
+                          systemImage: ApplePlates.isSupported ? "checkmark.circle.fill" : "info.circle")
+                        .font(Theme.body(14))
+                        .foregroundStyle(ApplePlates.isSupported ? Theme.moss : Theme.muted)
+                    Button("Ridisegna tutte le tavole") { confirmRedrawAll = true }
+                } header: {
+                    Text("Tavole illustrate")
+                } footer: {
+                    Text("Automatico disegna con Apple Intelligence sull'iPhone (gratis, senza rete) e usa Gemini se non è disponibile. I due motori hanno uno stile diverso: per avere tutte le tavole uguali scegline uno e usa \"Ridisegna tutte le tavole\".")
                 }
 
                 Section {
@@ -115,6 +134,17 @@ struct SettingsView: View {
                         dismiss()
                     }
                 }
+            }
+            .confirmationDialog("Ridisegnare tutte le tavole?", isPresented: $confirmRedrawAll, titleVisibility: .visible) {
+                Button("Ridisegna con \(PlateEngine.usesApple ? "Apple Intelligence" : "Gemini")") {
+                    save()
+                    store.redrawAllPlates()
+                }
+                Button("Annulla", role: .cancel) {}
+            } message: {
+                Text(PlateEngine.usesApple
+                     ? "Le tavole verranno ridisegnate una alla volta sull'iPhone. Tieni l'app aperta finché non ha finito."
+                     : "Ogni tavola è una richiesta a Gemini e consuma la tua quota.")
             }
             .onAppear {
                 apiKey = Keychain.apiKey ?? ""

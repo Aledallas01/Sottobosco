@@ -30,7 +30,7 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         TARGETED_DEVICE_FAMILY: "1"
         # Apple Intelligence (iOS 26+) caricato in modo facoltativo: l'app parte anche su iOS 17.
-        OTHER_LDFLAGS: ["$(inherited)", "-weak_framework", "FoundationModels"]
+        OTHER_LDFLAGS: ["$(inherited)", "-weak_framework", "FoundationModels", "-weak_framework", "ImagePlayground"]
         ENABLE_BITCODE: "NO"
 schemes:
   Sottobosco:

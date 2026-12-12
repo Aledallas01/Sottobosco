@@ -120,16 +120,16 @@ struct NewSightingView: View {
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 36)
 
-            if AppleIntelligence.canRecognize {
-                Label("Riconoscimento con Apple Intelligence, direttamente sull'iPhone", systemImage: "apple.intelligence")
+            if AppleIntelligence.canRecognize || PlateEngine.usesApple {
+                Label(appleSummary, systemImage: "apple.intelligence")
                     .font(Theme.body(14))
                     .foregroundStyle(Theme.moss)
                     .padding(.horizontal, 24)
                     .multilineTextAlignment(.center)
             }
-            if !Keychain.hasKey {
+            if !Keychain.hasKey && !(AppleIntelligence.canRecognize && PlateEngine.usesApple) {
                 Label(AppleIntelligence.canRecognize
-                      ? "Per disegnare le tavole serve la chiave Gemini (Guida › Impostazioni)"
+                      ? "Per disegnare le tavole con Gemini serve la chiave (Guida › Impostazioni)"
                       : "Aggiungi la chiave Gemini nelle impostazioni della Guida",
                       systemImage: "key")
                     .font(Theme.body(14))
@@ -393,6 +393,14 @@ struct NewSightingView: View {
         analysisTask?.cancel()
         analysisTask = nil
         reset()
+    }
+
+    private var appleSummary: String {
+        switch (AppleIntelligence.canRecognize, PlateEngine.usesApple) {
+        case (true, true): return "Apple Intelligence riconosce l'insetto e disegna la tavola, direttamente sull'iPhone"
+        case (true, false): return "Riconoscimento con Apple Intelligence, direttamente sull'iPhone"
+        default: return "Tavola disegnata da Apple Intelligence sull'iPhone"
+        }
     }
 
     private var engineLabel: String {

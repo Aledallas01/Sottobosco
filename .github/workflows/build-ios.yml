@@ -45,8 +45,9 @@ jobs:
             -destination 'generic/platform=iOS' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            build 2>&1 | grep -E "error:|warning: unre|BUILD (SUCCEEDED|FAILED)|\*\*" || true
-          test -d build/Build/Products/Release-iphoneos/Sottobosco.app || { echo "Compilazione fallita"; exit 1; }
+            build > build.log 2>&1 || true
+          grep -E "error:|BUILD (SUCCEEDED|FAILED)" build.log | sort -u || true
+          grep -q "BUILD SUCCEEDED" build.log || { echo "Compilazione fallita"; exit 1; }
 
       - name: Crea l'IPA
         run: |

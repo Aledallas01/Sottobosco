@@ -239,7 +239,7 @@ struct GeminiClient {
             throw GeminiError.network(error.localizedDescription)
         }
         let (data, response) = result
-        let json =((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]) ?? [:]
+        let json = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]) ?? [:]
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let message = ((json["error"] as? [String: Any])?["message"] as? String)

@@ -259,12 +259,38 @@ final class Store: ObservableObject {
 
     // MARK: - Riconoscimento
 
-    func identify(_ image: UIImage) async throws -> Identification {
-        guard let jpeg = image.downscaled(maxDimension: 1536).jpegData(compressionQuality: 0.8) else {
+    /// Motore che verrà usato con le impostazioni attuali.
+    func plannedSource(override: RecognitionEngine? = nil) -> RecognitionSource {
+        switch override ?? RecognitionEngine.current {
+        case .gemini: return .gemini
+        case .apple: return .apple
+        case .automatic: return AppleIntelligence.canRecognize ? .apple : .gemini
+        }
+    }
+
+    /// Riconosce l'insetto. In automatico prova prima Apple Intelligence (sul dispositivo, veloce)
+    /// e se non è disponibile o fallisce passa a Gemini.
+    func identify(_ image: UIImage, engine override: RecognitionEngine? = nil) async throws -> (Identification, RecognitionSource) {
+        let names = Catalog.species.map { $0.scientificName }
+        let engine = override ?? RecognitionEngine.current
+
+        if engine != .gemini && (engine == .apple || AppleIntelligence.canRecognize) {
+            do {
+                let result = try await AppleIntelligence.identify(image, catalogNames: names)
+                return (result, .apple)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                if engine == .apple { throw error }
+                // In automatico: si passa a Gemini.
+            }
+        }
+
+        guard let jpeg = image.downscaled(maxDimension: 1024).jpegData(compressionQuality: 0.75) else {
             throw GeminiError.badResponse("foto non leggibile")
         }
-        let names = Catalog.species.map { $0.scientificName }
-        return try await gemini.identify(photoJPEG: jpeg, catalogNames: names)
+        let result = try await gemini.identify(photoJPEG: jpeg, catalogNames: names)
+        return (result, .gemini)
     }
 
     // MARK: - Statistiche

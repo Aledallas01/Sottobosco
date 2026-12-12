@@ -10,10 +10,29 @@ struct SettingsView: View {
     @AppStorage("useStyleAnchor") private var useStyleAnchor = true
     @AppStorage("onboarded") private var onboarded = true
     @State private var anchorReset = false
+    @State private var testing = false
+    @State private var testResult: String?
+    @AppStorage("recognitionEngine") private var engine: String = RecognitionEngine.automatic.rawValue
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Picker("Motore", selection: $engine) {
+                        ForEach(RecognitionEngine.allCases) { e in
+                            Text(e.title).tag(e.rawValue)
+                        }
+                    }
+                    Label(AppleIntelligence.status,
+                          systemImage: AppleIntelligence.canRecognize ? "checkmark.circle.fill" : "info.circle")
+                        .font(Theme.body(14))
+                        .foregroundStyle(AppleIntelligence.canRecognize ? Theme.moss : Theme.muted)
+                } header: {
+                    Text("Riconoscimento")
+                } footer: {
+                    Text("Automatico usa Apple Intelligence sull'iPhone (veloce, senza rete) e passa a Gemini se non è disponibile. Dal risultato puoi sempre chiedere una verifica a Gemini. Le tavole illustrate le disegna sempre Gemini, per mantenere lo stile identico.")
+                }
+
                 Section {
                     SecureField("Chiave API", text: $apiKey)
                         .textInputAutocapitalization(.never)
@@ -21,6 +40,28 @@ struct SettingsView: View {
                         .font(Theme.mono(15))
                     Link("Crea una chiave su aistudio.google.com",
                          destination: URL(string: "https://aistudio.google.com/apikey")!)
+                    Button {
+                        save()
+                        testing = true
+                        testResult = nil
+                        Task {
+                            testResult = await store.gemini.testConnection()
+                            testing = false
+                        }
+                    } label: {
+                        HStack {
+                            Text("Prova la connessione")
+                            Spacer()
+                            if testing { ProgressView() }
+                        }
+                    }
+                    .disabled(testing)
+                    if let testResult {
+                        Text(testResult)
+                            .font(Theme.mono(12))
+                            .foregroundStyle(Theme.inkSoft)
+                            .textSelection(.enabled)
+                    }
                 } header: {
                     Text("Google Gemini")
                 } footer: {

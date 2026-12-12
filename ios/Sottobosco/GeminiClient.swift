@@ -5,9 +5,15 @@ enum GeminiError: LocalizedError {
     case http(Int, String)
     case noImage(String)
     case badResponse(String)
+    case timeout(Int)
+    case network(String)
 
     var errorDescription: String? {
         switch self {
+        case .timeout(let seconds):
+            return "Gemini non ha risposto entro \(seconds) secondi. Controlla la connessione e riprova, oppure prova un altro modello nelle Impostazioni."
+        case .network(let message):
+            return "Problema di rete: \(message)"
         case .missingKey:
             return "Manca la chiave API di Gemini: aggiungila nelle Impostazioni."
         case .http(let code, let message):
@@ -80,14 +86,26 @@ struct GeminiClient {
         ]
         let content: [String: Any] = ["role": "user", "parts": [textPart, imagePart]]
 
+        // Niente temperature (deprecata nei modelli recenti) e ragionamento al minimo:
+        // per riconoscere un insetto basta, e la risposta arriva in pochi secondi.
         var generationConfig: [String: Any] = [:]
         generationConfig["responseMimeType"] = "application/json"
         generationConfig["responseSchema"] = schema
-        generationConfig["temperature"] = 0.2
+        generationConfig["maxOutputTokens"] = 8192
+        let thinking: [String: String] = ["thinkingLevel": "low"]
+        generationConfig["thinkingConfig"] = thinking
 
-        let body: [String: Any] = ["contents": [content], "generationConfig": generationConfig]
+        var body: [String: Any] = ["contents": [content], "generationConfig": generationConfig]
 
-        let json = try await post(model: visionModel, body: body)
+        let json: [String: Any]
+        do {
+            json = try await post(model: visionModel, body: body, timeout: Self.identifyTimeout)
+        } catch GeminiError.http(400, let message) where message.localizedCaseInsensitiveContains("think") {
+            // Modello che non accetta thinkingLevel: riprova senza.
+            generationConfig["thinkingConfig"] = nil
+            body["generationConfig"] = generationConfig
+            json = try await post(model: visionModel, body: body, timeout: Self.identifyTimeout)
+        }
         var text = Self.parts(of: json)
             .filter { ($0["thought"] as? Bool) != true }
             .compactMap { $0["text"] as? String }
@@ -173,7 +191,7 @@ struct GeminiClient {
         let content: [String: Any] = ["role": "user", "parts": parts]
         let body: [String: Any] = ["contents": [content], "generationConfig": generationConfig]
 
-        let json = try await post(model: model, body: body)
+        let json = try await post(model: model, body: body, timeout: Self.illustrateTimeout)
         let images = Self.parts(of: json)
             .filter { ($0["thought"] as? Bool) != true }
             .compactMap { part -> Data? in
@@ -189,21 +207,39 @@ struct GeminiClient {
 
     // MARK: - HTTP
 
-    private func post(model: String, body: [String: Any]) async throws -> [String: Any] {
+    static let identifyTimeout: TimeInterval = 60
+    static let illustrateTimeout: TimeInterval = 150
+    private static let baseURL = "https://generativelanguage.googleapis.com/v1beta/models"
+
+    private func post(model: String, body: [String: Any], timeout: TimeInterval) async throws -> [String: Any] {
         guard let key = Keychain.apiKey, !key.isEmpty else { throw GeminiError.missingKey }
         let escaped = model.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? model
-        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(escaped):generateContent") else {
+        guard let url = URL(string: "\(Self.baseURL)/\(escaped):generateContent") else {
             throw GeminiError.badResponse("nome del modello non valido")
         }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.timeoutInterval = 180
+        request.timeoutInterval = timeout
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        return try await send(request, timeout: timeout)
+    }
 
-        let (data, response) = try await URLSession.shared.data(for: request)
-        let json = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]) ?? [:]
+    /// Esegue la richiesta con un limite di tempo totale e messaggi d'errore leggibili.
+    private func send(_ request: URLRequest, timeout: TimeInterval) async throws -> [String: Any] {
+        let result: (Data, URLResponse)
+        do {
+            result = try await URLSession.shared.data(for: request)
+        } catch let error as URLError where error.code == .timedOut {
+            throw GeminiError.timeout(Int(timeout))
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch let error as URLError {
+            throw GeminiError.network(error.localizedDescription)
+        }
+        let (data, response) = result
+        let json =((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]) ?? [:]
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let message = ((json["error"] as? [String: Any])?["message"] as? String)
@@ -211,6 +247,58 @@ struct GeminiClient {
             throw GeminiError.http(status, message)
         }
         return json
+    }
+
+    // MARK: - Test della connessione
+
+    /// Controlla chiave e modelli: elenca i modelli disponibili e fa una richiesta minima
+    /// al modello di riconoscimento, misurando il tempo di risposta.
+    func testConnection() async -> String {
+        guard let key = Keychain.apiKey, !key.isEmpty else {
+            return GeminiError.missingKey.localizedDescription
+        }
+        var lines: [String] = []
+
+        // 1. Elenco dei modelli (verifica la chiave).
+        var listRequest = URLRequest(url: URL(string: "\(Self.baseURL)?pageSize=1000")!)
+        listRequest.timeoutInterval = 20
+        listRequest.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+        do {
+            let json = try await send(listRequest, timeout: 20)
+            let names = ((json["models"] as? [[String: Any]]) ?? [])
+                .compactMap { $0["name"] as? String }
+                .map { $0.replacingOccurrences(of: "models/", with: "") }
+            lines.append("✓ Chiave valida (\(names.count) modelli disponibili)")
+            for model in [visionModel, imageModel] {
+                lines.append(names.contains(model)
+                             ? "✓ \(model) disponibile"
+                             : "? \(model) non è nell'elenco (potrebbe essere un alias)")
+            }
+        } catch {
+            lines.append("✗ \(error.localizedDescription)")
+            return lines.joined(separator: "\n")
+        }
+
+        // 2. Richiesta minima al modello di riconoscimento.
+        let start = Date()
+        let textPart: [String: Any] = ["text": "Rispondi solo con la parola OK."]
+        let content: [String: Any] = ["role": "user", "parts": [textPart]]
+        let thinking: [String: String] = ["thinkingLevel": "low"]
+        let config: [String: Any] = ["thinkingConfig": thinking]
+        do {
+            var body: [String: Any] = ["contents": [content], "generationConfig": config]
+            do {
+                _ = try await post(model: visionModel, body: body, timeout: 30)
+            } catch GeminiError.http(400, let message) where message.localizedCaseInsensitiveContains("think") {
+                body["generationConfig"] = nil
+                _ = try await post(model: visionModel, body: body, timeout: 30)
+            }
+            let seconds = Date().timeIntervalSince(start)
+            lines.append(String(format: "✓ %@ risponde in %.1f s", visionModel, seconds))
+        } catch {
+            lines.append("✗ \(visionModel): \(error.localizedDescription)")
+        }
+        return lines.joined(separator: "\n")
     }
 
     private static func parts(of json: [String: Any]) -> [[String: Any]] {

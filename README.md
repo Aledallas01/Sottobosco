@@ -11,8 +11,11 @@ Le illustrazioni dello shot non sono incluse: l'app disegna le sue con Gemini.
 
 - **Nuovo avvistamento** (mirino in basso a destra): scatta una foto o caricala dalla libreria.
   Data e luogo vengono presi dall'EXIF della foto, altrimenti dalla posizione attuale.
-- **Riconoscimento**: Gemini (`gemini-flash-latest`) restituisce nome italiano, nome scientifico,
-  ordine, famiglia, habitat, dimensioni e una curiosità.
+- **Riconoscimento**: restituisce nome italiano, nome scientifico, ordine, famiglia, habitat,
+  dimensioni e una curiosità.
+  - Con **Apple Intelligence** (iOS 27 su iPhone compatibile) avviene sull'iPhone, senza rete, in pochi secondi.
+  - Altrimenti, o con "Verifica con Gemini", usa Gemini (`gemini-flash-latest`, ragionamento ridotto al minimo).
+  - Il motore si sceglie in Impostazioni › Riconoscimento (Automatico / Apple Intelligence / Gemini).
 - **Tavole illustrate**: ogni specie ha la sua tavola in stile naturalistico ottocentesco
   (vista dorsale, inchiostro e acquerello, sfondo trasparente).
   - Il database iniziale contiene 24 insetti comuni in Italia: la tavola viene disegnata la prima volta che apri la specie, poi resta salvata.
@@ -31,7 +34,7 @@ Dalle impostazioni puoi anche cambiare i modelli (predefiniti: `gemini-flash-lat
 
 ## Build e installazione
 
-La compilazione avviene su GitHub Actions (`.github/workflows/build-ios.yml`, runner macOS):
+La compilazione avviene su GitHub Actions (`.github/workflows/build-ios.yml`, runner `xcode-27`, serve l'SDK di iOS 27):
 XcodeGen genera il progetto da `ios/project.yml`, `xcodebuild` compila senza firma e viene creato
 `Sottobosco.ipa`, pubblicato come artefatto e come release di GitHub.
 

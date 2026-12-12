@@ -22,6 +22,11 @@ struct NewSightingView: View {
     @State private var photoItem: PhotosPickerItem?
     @State private var showCamera = false
 
+    @State private var analysisTask: Task<Void, Never>?
+    @State private var analysisStart = Date()
+    @State private var plannedSource: RecognitionSource = .gemini
+    @State private var source: RecognitionSource?
+
     @State private var identification: Identification?
     @State private var candidate: Species?
 
@@ -40,7 +45,10 @@ struct NewSightingView: View {
 
             VStack(spacing: 0) {
                 HStack {
-                    CircleIconButton(systemName: "xmark") { onClose(nil) }
+                    CircleIconButton(systemName: "xmark") {
+                        analysisTask?.cancel()
+                        onClose(nil)
+                    }
                     Spacer()
                     MonoLabel(text: "Nuovo avvistamento", size: 12, color: Theme.ink)
                     Spacer()
@@ -112,8 +120,18 @@ struct NewSightingView: View {
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 36)
 
+            if AppleIntelligence.canRecognize {
+                Label("Riconoscimento con Apple Intelligence, direttamente sull'iPhone", systemImage: "apple.intelligence")
+                    .font(Theme.body(14))
+                    .foregroundStyle(Theme.moss)
+                    .padding(.horizontal, 24)
+                    .multilineTextAlignment(.center)
+            }
             if !Keychain.hasKey {
-                Label("Aggiungi la chiave Gemini nelle impostazioni della Guida", systemImage: "key")
+                Label(AppleIntelligence.canRecognize
+                      ? "Per disegnare le tavole serve la chiave Gemini (Guida › Impostazioni)"
+                      : "Aggiungi la chiave Gemini nelle impostazioni della Guida",
+                      systemImage: "key")
                     .font(Theme.body(14))
                     .foregroundStyle(Theme.rust)
                     .padding(.horizontal, 24)
@@ -163,8 +181,25 @@ struct NewSightingView: View {
             Text("Sto riconoscendo l'insetto…")
                 .font(Theme.title(24))
                 .foregroundStyle(Theme.ink)
-            MonoLabel(text: "Gemini · \(store.gemini.visionModel)", size: 11)
+            TimelineView(.periodic(from: analysisStart, by: 1)) { context in
+                let seconds = max(0, Int(context.date.timeIntervalSince(analysisStart)))
+                VStack(spacing: 8) {
+                    MonoLabel(text: engineLabel + " · \(seconds) s", size: 11)
+                    if seconds >= 15 && plannedSource == .gemini {
+                        Text("Ci sta mettendo più del solito. Dopo \(Int(GeminiClient.identifyTimeout)) secondi mi fermo e ti mostro l'errore.")
+                            .font(Theme.body(14))
+                            .foregroundStyle(Theme.muted)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 36)
+                    }
+                }
+            }
             Spacer()
+            Button("Annulla") { cancelAnalysis() }
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.ink)
+                .padding(.horizontal, 26).padding(.vertical, 12)
+                .background(Capsule().stroke(Theme.ink, lineWidth: 1))
             Spacer()
         }
     }
@@ -201,6 +236,22 @@ struct NewSightingView: View {
                         MonoLabel(text: sp.scientificName)
                         if id.confidence > 0 {
                             MonoLabel(text: "Sicurezza \(Int((id.confidence * 100).rounded()))% · \(sp.family)", size: 11)
+                        }
+                        if let source {
+                            MonoLabel(text: "Riconosciuto da \(source.label)", size: 10, color: Theme.moss)
+                        }
+                        if source == .apple {
+                            Button {
+                                if let photo { start(with: photo, data: nil, keepPlace: true, engine: .gemini) }
+                            } label: {
+                                Label("Verifica con Gemini", systemImage: "checkmark.seal")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(Theme.ink)
+                                    .padding(.horizontal, 14).padding(.vertical, 7)
+                                    .background(Capsule().stroke(Theme.ink.opacity(0.4), lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.top, 4)
                         }
                     }
                     .padding(.horizontal, 20)
@@ -338,11 +389,25 @@ struct NewSightingView: View {
         date = Date()
     }
 
-    private func start(with image: UIImage, data: Data?, keepPlace: Bool = false) {
+    private func cancelAnalysis() {
+        analysisTask?.cancel()
+        analysisTask = nil
+        reset()
+    }
+
+    private var engineLabel: String {
+        plannedSource == .apple ? "Apple Intelligence · sul dispositivo" : "Gemini · \(store.gemini.visionModel)"
+    }
+
+    private func start(with image: UIImage, data: Data?, keepPlace: Bool = false, engine: RecognitionEngine? = nil) {
+        analysisTask?.cancel()
         photo = image
+        analysisStart = Date()
+        plannedSource = store.plannedSource(override: engine)
         phase = .analyzing
         identification = nil
         candidate = nil
+        source = nil
 
         // Data e luogo dall'EXIF (foto caricate); altrimenti adesso e posizione attuale.
         if !keepPlace {
@@ -359,9 +424,11 @@ struct NewSightingView: View {
             }
         }
 
-        Task {
+        analysisTask = Task {
             do {
-                let result = try await store.identify(image)
+                let (result, usedSource) = try await store.identify(image, engine: engine)
+                if Task.isCancelled { return }
+                source = usedSource
                 let hasName = !Species.key(for: result.scientificName).isEmpty
                 guard result.isInsect, hasName else {
                     phase = .notInsect
@@ -373,7 +440,10 @@ struct NewSightingView: View {
                 // Se la specie non ha ancora la sua tavola, la disegniamo subito.
                 store.ensurePlate(for: sp)
                 withAnimation(.easeOut) { phase = .result }
+            } catch is CancellationError {
+                return
             } catch {
+                if Task.isCancelled { return }
                 phase = .failed(error.localizedDescription)
             }
         }

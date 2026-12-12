@@ -1,0 +1,41 @@
+# Progetto Xcode generato con XcodeGen (in GitHub Actions): `xcodegen generate`
+name: Sottobosco
+options:
+  bundleIdPrefix: com.aledallas
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGNING_ALLOWED: "NO"
+    CODE_SIGNING_REQUIRED: "NO"
+    CODE_SIGN_IDENTITY: ""
+    DEVELOPMENT_TEAM: ""
+targets:
+  Sottobosco:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sottobosco
+    settings:
+      base:
+        PRODUCT_NAME: Sottobosco
+        PRODUCT_BUNDLE_IDENTIFIER: com.aledallas.sottobosco
+        INFOPLIST_FILE: Sottobosco/Info.plist
+        GENERATE_INFOPLIST_FILE: "NO"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        TARGETED_DEVICE_FAMILY: "1"
+        ENABLE_BITCODE: "NO"
+schemes:
+  Sottobosco:
+    build:
+      targets:
+        Sottobosco: all
+    run:
+      config: Debug
+    archive:
+      config: Release

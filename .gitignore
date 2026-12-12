@@ -1,0 +1,12 @@
+# progetto Xcode generato da XcodeGen e build
+ios/*.xcodeproj/
+ios/build/
+DerivedData/
+*.ipa
+dist/
+
+.DS_Store
+Thumbs.db
+
+# impostazioni locali di Claude Code
+.claude/
